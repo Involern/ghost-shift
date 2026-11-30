@@ -34,8 +34,8 @@
 <canvas id="back"></canvas>
 <canvas id="front"></canvas>
 <div id="words" class="serif"><p></p></div>
-<div id="hint" class="low serif">click to begin · sound on</div>
-<div id="tap" class="low serif">tap anywhere</div>
+<div id="hint" class="low serif">tap to begin · sound on</div>
+<div id="tap" class="low serif">keep tapping</div>
 <div id="end" class="serif">
   <img src="qr.png" alt="QR code for this page">
   <div class="credit"></div>
@@ -96,14 +96,14 @@ function tick(freq = 2400, vol = 0.12, len = 0.035) {
 const clack = () => tick(180, 0.25, 0.05); // the starter relay clicking on a power change
 
 // ---------- render ----------
-let glow = 0, glowTarget = 0, power = 1, unstable = false, t0 = performance.now(), last = t0;
+let kept = 0, glow = 0, glowTarget = 0, power = 1, unstable = false, t0 = performance.now(), last = t0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000; last = now;
   glow += (glowTarget - glow) * Math.min(1, dt * 0.5);   // slow, like eyes adjusting
   // power is the electricity: 1 = on, 0 = off. Changes are instant cuts, like a real bulb.
   let pw = power;
   if (unstable && Math.random() < 0.12) pw *= rand(0.35, 0.75); // brownout jitter
-  const total = Math.min(1, glow + mine.length * 0.012);         // the viewer's taps add to the brightness
+  const total = Math.min(1, glow + kept * 0.012);         // the viewer's taps add to the brightness
   tubeLevel(0.05 * pw * (0.25 + total));
 
   bg.globalCompositeOperation = 'source-over';
@@ -126,13 +126,17 @@ function frame(now) {
     const pulse = 0.55 + 0.45 * Math.sin(t * s.sp + s.ph);
     dot(s.x * W, s.y * H, s.r * Math.max(W, H) * (0.6 + glow * 0.9), s.c, Math.min(1, (0.12 + glow * 1.1) * pulse * pw));
   }
-  for (const m of mine) {
+  for (let i = mine.length - 1; i >= 0; i--) {
+    const m = mine[i];
     m.age += dt;
+    // after the shutdown a tap still lights up, but it fades: the work no longer counts
+    const fade = m.keep ? 1 : Math.max(0, 1 - m.age / 1.4);
+    if (!fade) { mine.splice(i, 1); continue; }
     m.x += Math.sin(t * 0.3 + m.ph) * 0.002 * dt; m.y -= 0.004 * dt; if (m.y < -0.1) m.y = 1.05;
     const born = Math.min(1, m.age * 3), pulse = 0.75 + 0.25 * Math.sin(t * m.sp + m.ph);
     // a bright flash when tapped, settling into a steady glow
     const flash = Math.max(0, 1 - m.age * 1.5);
-    dot(m.x * W, m.y * H, Math.max(W, H) * (0.035 + flash * 0.05) * born, m.c, Math.min(1, (0.8 + flash) * pulse * pw));
+    dot(m.x * W, m.y * H, Math.max(W, H) * (0.035 + flash * 0.05) * born, m.c, Math.min(1, (0.8 + flash) * pulse * (m.keep ? pw : 1) * fade));
   }
 
   fg.clearRect(0, 0, W, H);
@@ -146,11 +150,12 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // ---------- the viewer's labor ----------
-let working = false;
+// Taps work from the first screen to the last. Until the shutdown they stay; after it they fade.
+let working = true;
 addEventListener('pointerdown', (e) => {
-  if (!working) return;
-  mine.push({ x: e.clientX / innerWidth, y: e.clientY / innerHeight, c: pick(), age: 0, ph: rand(0, 6.3), sp: rand(0.8, 2) });
-  tick(rand(2000, 2800), 0.08);
+  mine.push({ x: e.clientX / innerWidth, y: e.clientY / innerHeight, c: pick(), age: 0, ph: rand(0, 6.3), sp: rand(0.8, 2), keep: working });
+  if (working) kept++;
+  tick(rand(2000, 2800), working ? 0.08 : 0.04);
   $('#tap').style.opacity = 0;
 });
 
@@ -178,7 +183,6 @@ addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'ArrowRight
 async function show(line) {
   p.innerHTML = line.text; p.classList.add('on');
   glowTarget = line.glow;
-  if (line.work === 'start') { working = true; setTimeout(() => { if (working && !mine.length) $('#tap').style.opacity = 1; }, 1500); }
   if (line.light === 'die') { await wait(1200); working = false; $('#tap').style.opacity = 0; await play(DIE, true); }
   if (line.light === 'restart') { await wait(600); await play(RESTART); }
   if (line.hold) return;
@@ -192,6 +196,7 @@ async function begin() {
   if (started) return; started = true;
   try { audioStart(); } catch (e) { /* no sound is fine */ }
   $('#hint').style.opacity = 0;
+  setTimeout(() => { if (kept < 2) $('#tap').style.opacity = 1; }, 2500);
   await wait(1500);
   for (const l of LINES) await show(l);
   await wait(4000);
