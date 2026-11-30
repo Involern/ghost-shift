@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ghost Shift</title>
+<meta name="description" content="A short piece about the hidden workers who train AI. Abdulah Alrifai, QUEST 1130, Fall 2026.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; -webkit-tap-highlight-color: transparent; user-select: none; }
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: manipulation; }
+  #back { filter: blur(28px); transform: scale(1.1); }
+  #front { filter: blur(60px); transform: scale(1.15); pointer-events: none; }
+  .serif { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 300; color: #f4efe6; }
+  #words {
+    position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; pointer-events: none;
+    font-size: clamp(26px, 4.6vw, 60px); line-height: 1.25; text-align: center; letter-spacing: 0.01em;
+    text-shadow: 0 0 24px rgba(0, 0, 0, 0.6);
+  }
+  #words p { margin: 0; max-width: 24em; text-wrap: balance; opacity: 0; transition: opacity 2.2s ease; }
+  #words p.on { opacity: 1; }
+  .low { position: fixed; left: 0; right: 0; text-align: center; font-style: italic; pointer-events: none; transition: opacity 1.5s; }
+  #hint { bottom: 5vh; font-size: 18px; color: rgba(244, 239, 230, 0.5); }
+  #tap { bottom: 9vh; font-size: 17px; color: rgba(244, 239, 230, 0.45); opacity: 0; }
+  #end { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 16px 16px 4vh; gap: 10px; opacity: 0; transition: opacity 3s; pointer-events: none; }
+  #end.on { opacity: 1; pointer-events: auto; }
+  #end img { width: clamp(108px, 22vh, 220px); height: clamp(108px, 22vh, 220px); image-rendering: pixelated; border: 6px solid #f4efe6; background: #f4efe6; }
+  #end .credit { font-size: 16px; font-style: italic; color: rgba(244, 239, 230, 0.65); text-align: center; }
+  #end .url { font-size: 15px; color: rgba(244, 239, 230, 0.5); }
+</style>
+</head>
+<body>
+<canvas id="back"></canvas>
+<canvas id="front"></canvas>
+<div id="words" class="serif"><p></p></div>
+<div id="hint" class="low serif">click to begin · sound on</div>
+<div id="tap" class="low serif">tap anywhere</div>
+<div id="end" class="serif">
+  <img src="qr.png" alt="QR code for this page">
+  <div class="url">involern.github.io/ghost-shift</div>
+  <div class="credit"></div>
+</div>
+
+<script type="module">
+import { LINES, CREDIT, SOURCES } from './lines.js';
+
+const $ = (s) => document.querySelector(s);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const rand = (a, b) => a + Math.random() * (b - a);
+const back = $('#back'), front = $('#front');
+const bg = back.getContext('2d'), fg = front.getContext('2d');
+let W, H;
+function size() {
+  // drawn small and blurred by CSS: cheap, and the blur hides the low resolution
+  W = Math.ceil(innerWidth / 3); H = Math.ceil(innerHeight / 3);
+  for (const c of [back, front]) { c.width = W; c.height = H; }
+}
+addEventListener('resize', size); size();
+
+const PALETTE = [[255, 170, 90], [255, 120, 140], [120, 170, 255], [170, 120, 255], [110, 230, 200], [255, 220, 140]];
+const pick = () => PALETTE[Math.floor(Math.random() * PALETTE.length)];
+
+// ambient sparks: the model's own glow, which grows line by line
+const sparks = [];
+const spark = () => ({ x: rand(0, 1), y: rand(0.1, 1.1), r: rand(0.01, 0.05), c: pick(), vy: rand(0.004, 0.02), vx: rand(-0.006, 0.006), ph: rand(0, 6.3), sp: rand(0.6, 2) });
+for (let i = 0; i < 260; i++) sparks.push(spark());
+
+// the viewer's sparks: one per tap. They never leave. The model keeps them.
+const mine = [];
+// dark shapes drifting in front, very blurred, like out-of-focus objects near the lens
+const shapes = Array.from({ length: 5 }, () => ({ x: rand(0, 1), y: rand(0, 1), r: rand(0.15, 0.35), vx: rand(-0.004, 0.004) }));
+
+// ---------- sound: a fluorescent tube, synthesized (no audio files) ----------
+const A = { ctx: null };
+function audioStart() {
+  const ctx = A.ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const out = ctx.createGain(); out.gain.value = 0.8; out.connect(ctx.destination);
+  // the tube: a buzzy 100 Hz tone (mains hum doubled) plus a thin high whine
+  A.tube = ctx.createGain(); A.tube.gain.value = 0;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
+  const saw = ctx.createOscillator(); saw.type = 'sawtooth'; saw.frequency.value = 100;
+  const sine = ctx.createOscillator(); sine.frequency.value = 50;
+  const whine = ctx.createOscillator(); whine.frequency.value = 7800; const wg = ctx.createGain(); wg.gain.value = 0.012;
+  saw.connect(lp); sine.connect(lp); lp.connect(A.tube); whine.connect(wg).connect(A.tube);
+  A.tube.connect(out); saw.start(); sine.start(); whine.start();
+  A.out = out;
+}
+function tubeLevel(v) { if (A.ctx) A.tube.gain.setTargetAtTime(v, A.ctx.currentTime, 0.008); }
+function tick(freq = 2400, vol = 0.12, len = 0.035) {
+  if (!A.ctx) return;
+  const c = A.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  o.type = 'triangle'; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g).connect(A.out); o.start(t); o.stop(t + len + 0.01);
+}
+const clack = () => tick(180, 0.25, 0.05); // the starter relay clicking on a power change
+
+// ---------- render ----------
+let glow = 0, glowTarget = 0, power = 1, unstable = false, t0 = performance.now(), last = t0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000), t = (now - t0) / 1000; last = now;
+  glow += (glowTarget - glow) * Math.min(1, dt * 0.5);   // slow, like eyes adjusting
+  // power is the electricity: 1 = on, 0 = off. Changes are instant cuts, like a real bulb.
+  let pw = power;
+  if (unstable && Math.random() < 0.12) pw *= rand(0.35, 0.75); // brownout jitter
+  const total = Math.min(1, glow + mine.length * 0.012);         // the viewer's taps add to the brightness
+  tubeLevel(0.05 * pw * (0.25 + total));
+
+  bg.globalCompositeOperation = 'source-over';
+  bg.fillStyle = '#000'; bg.fillRect(0, 0, W, H);
+  const haze = bg.createRadialGradient(W * 0.5, H * 0.75, 0, W * 0.5, H * 0.75, Math.max(W, H) * 0.8);
+  haze.addColorStop(0, `rgba(110, 60, 120, ${0.7 * total * pw})`); haze.addColorStop(1, 'rgba(0,0,0,0)');
+  bg.fillStyle = haze; bg.fillRect(0, 0, W, H);
+
+  bg.globalCompositeOperation = 'lighter';
+  const dot = (x, y, r, c, a) => {
+    const grd = bg.createRadialGradient(x, y, 0, x, y, r);
+    grd.addColorStop(0, `rgba(${c[0]},${c[1]},${c[2]},${a})`); grd.addColorStop(1, 'rgba(0,0,0,0)');
+    bg.fillStyle = grd; bg.beginPath(); bg.arc(x, y, r, 0, 6.3); bg.fill();
+  };
+  const count = Math.floor(sparks.length * Math.min(1, 0.04 + glow));
+  for (let i = 0; i < count; i++) {
+    const s = sparks[i];
+    s.y -= s.vy * dt; s.x += s.vx * dt;
+    if (s.y < -0.1) Object.assign(s, spark(), { y: 1.1 });
+    const pulse = 0.55 + 0.45 * Math.sin(t * s.sp + s.ph);
+    dot(s.x * W, s.y * H, s.r * Math.max(W, H) * (0.6 + glow * 0.9), s.c, Math.min(1, (0.12 + glow * 1.1) * pulse * pw));
+  }
+  for (const m of mine) {
+    m.age += dt;
+    m.x += Math.sin(t * 0.3 + m.ph) * 0.002 * dt; m.y -= 0.004 * dt; if (m.y < -0.1) m.y = 1.05;
+    const born = Math.min(1, m.age * 3), pulse = 0.75 + 0.25 * Math.sin(t * m.sp + m.ph);
+    // a bright flash when tapped, settling into a steady glow
+    const flash = Math.max(0, 1 - m.age * 1.5);
+    dot(m.x * W, m.y * H, Math.max(W, H) * (0.035 + flash * 0.05) * born, m.c, Math.min(1, (0.8 + flash) * pulse * pw));
+  }
+
+  fg.clearRect(0, 0, W, H);
+  for (const s of shapes) {
+    s.x += s.vx * dt; if (s.x < -0.4) s.x = 1.4; if (s.x > 1.4) s.x = -0.4;
+    fg.fillStyle = 'rgba(0,0,0,0.85)';
+    fg.beginPath(); fg.arc(s.x * W, s.y * H, s.r * Math.max(W, H), 0, 6.3); fg.fill();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- the viewer's labor ----------
+let working = false;
+addEventListener('pointerdown', (e) => {
+  if (!working) return;
+  mine.push({ x: e.clientX / innerWidth, y: e.clientY / innerHeight, c: pick(), age: 0, ph: rand(0, 6.3), sp: rand(0.8, 2) });
+  tick(rand(2000, 2800), 0.08);
+  $('#tap').style.opacity = 0;
+});
+
+// ---------- light patterns: [power, ms] steps, played as hard cuts ----------
+// die: a failing tube. Stutters, a brownout, a last blink, then dark.
+const DIE = [[0,70],[1,90],[0,50],[1,400],[0,60],[1,40],[0,180],[0.5,250],[1,120],[0,90],[1,60],[0,700],[0.7,80],[0,60],[1,50],[0,0]];
+// restart: a tube coming back on. A few blinks, then steady.
+const RESTART = [[0,500],[1,60],[0,240],[1,50],[0,120],[0.6,90],[0,300],[1,80],[0,60],[1,0]];
+async function play(pattern, shaky = false) {
+  unstable = shaky;
+  for (const [v, ms] of pattern) {
+    if ((v > 0) !== (power > 0)) clack();
+    power = v; if (ms) await wait(ms + Math.random() * ms * 0.3);
+  }
+  unstable = false;
+}
+
+// ---------- words ----------
+// Lines move on by themselves. Taps are the viewer's work, so they do not skip.
+// A presenter can press space or the right arrow to move on.
+const p = $('#words p');
+let skip = null;
+addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'ArrowRight') && skip) { const s = skip; skip = null; s(); } });
+
+async function show(line) {
+  p.innerHTML = line.text; p.classList.add('on');
+  glowTarget = line.glow;
+  if (line.work === 'start') { working = true; setTimeout(() => { if (working && !mine.length) $('#tap').style.opacity = 1; }, 1500); }
+  if (line.light === 'die') { await wait(1200); working = false; $('#tap').style.opacity = 0; await play(DIE, true); }
+  if (line.light === 'restart') { await wait(600); await play(RESTART); }
+  if (line.hold) return;
+  await Promise.race([new Promise((r) => (skip = r)), wait(5500 + line.text.length * 45)]);
+  skip = null;
+  p.classList.remove('on'); await wait(2300);
+}
+
+let started = false;
+async function begin() {
+  if (started) return; started = true;
+  try { audioStart(); } catch (e) { /* no sound is fine */ }
+  $('#hint').style.opacity = 0;
+  await wait(1500);
+  for (const l of LINES) await show(l);
+  await wait(4000);
+  $('#end .credit').innerHTML = `${CREDIT}<br>${SOURCES}`;
+  $('#end').classList.add('on');
+}
+addEventListener('pointerdown', begin);
+addEventListener('keydown', (e) => { if (e.key === ' ' || e.key === 'Enter') begin(); });
+</script>
+</body>
+</html>
