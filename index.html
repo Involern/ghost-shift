@@ -71,30 +71,28 @@ const mine = [];
 // dark shapes drifting in front, very blurred, like out-of-focus objects near the lens
 const shapes = Array.from({ length: 3 }, () => ({ x: rand(0, 1), y: rand(0, 1), r: rand(0.1, 0.2), vx: rand(-0.004, 0.004) }));
 
-// ---------- sound: a fluorescent tube, synthesized (no audio files) ----------
-const A = { ctx: null };
-function audioStart() {
+// ---------- sound: real recordings, all CC0 (public domain) ----------
+// hum, pings, clack: BigSoundBank (CC0). keys: Wikimedia Commons "Laptop keyboard.ogg" (public domain).
+const A = { ctx: null, buf: {} };
+const FILES = ['hum', 'ping1', 'ping2', 'ping3', 'ping4', 'clack', 'key1', 'key2', 'key3', 'key4', 'key5', 'key6'];
+async function audioStart() {
   const ctx = A.ctx = new (window.AudioContext || window.webkitAudioContext)();
-  const out = ctx.createGain(); out.gain.value = 0.8; out.connect(ctx.destination);
-  // the tube: a buzzy 100 Hz tone (mains hum doubled) plus a thin high whine
-  A.tube = ctx.createGain(); A.tube.gain.value = 0;
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900;
-  const saw = ctx.createOscillator(); saw.type = 'sawtooth'; saw.frequency.value = 100;
-  const sine = ctx.createOscillator(); sine.frequency.value = 50;
-  const whine = ctx.createOscillator(); whine.frequency.value = 7800; const wg = ctx.createGain(); wg.gain.value = 0.012;
-  saw.connect(lp); sine.connect(lp); lp.connect(A.tube); whine.connect(wg).connect(A.tube);
-  A.tube.connect(out); saw.start(); sine.start(); whine.start();
-  A.out = out;
+  A.out = ctx.createGain(); A.out.gain.value = 0.9; A.out.connect(ctx.destination);
+  A.tube = ctx.createGain(); A.tube.gain.value = 0; A.tube.connect(A.out);
+  await Promise.all(FILES.map(async (n) => {
+    try { A.buf[n] = await ctx.decodeAudioData(await (await fetch(`sounds/${n}.wav`)).arrayBuffer()); } catch (e) { /* a missing sound is fine */ }
+  }));
+  if (A.buf.hum) { const h = ctx.createBufferSource(); h.buffer = A.buf.hum; h.loop = true; h.connect(A.tube); h.start(); }
 }
 function tubeLevel(v) { if (A.ctx) A.tube.gain.setTargetAtTime(v, A.ctx.currentTime, 0.008); }
-function tick(freq = 2400, vol = 0.12, len = 0.035) {
-  if (!A.ctx) return;
-  const c = A.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain();
-  o.type = 'triangle'; o.frequency.value = freq;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  o.connect(g).connect(A.out); o.start(t); o.stop(t + len + 0.01);
+function sfx(name, vol = 1, rate = 1) {
+  const b = A.buf[name]; if (!b) return;
+  const s = A.ctx.createBufferSource(), g = A.ctx.createGain();
+  s.buffer = b; s.playbackRate.value = rate; g.gain.value = vol;
+  s.connect(g).connect(A.out); s.start();
 }
-const clack = () => tick(180, 0.25, 0.05); // the starter relay clicking on a power change
+const key = (vol) => sfx('key' + (1 + Math.floor(Math.random() * 6)), vol, rand(0.92, 1.08));
+const ping = () => sfx('ping' + (1 + Math.floor(Math.random() * 4)), 0.55, rand(0.95, 1.05)); // the tube trying to strike
 
 // ---------- render ----------
 let kept = 0, glow = 0, glowTarget = 0, power = 1, unstable = false, t0 = performance.now(), last = t0;
@@ -105,7 +103,7 @@ function frame(now) {
   let pw = power;
   if (unstable && Math.random() < 0.12) pw *= rand(0.35, 0.75); // brownout jitter
   const total = Math.min(1, glow + kept * 0.012);         // the viewer's taps add to the brightness
-  tubeLevel(0.05 * pw * (0.25 + total));
+  tubeLevel(0.6 * pw * (0.3 + 0.7 * total));
 
   bg.globalCompositeOperation = 'source-over';
   bg.fillStyle = '#000'; bg.fillRect(0, 0, W, H);
@@ -158,7 +156,7 @@ let working = true;
 addEventListener('pointerdown', (e) => {
   mine.push({ x: e.clientX / innerWidth, y: e.clientY / innerHeight, c: pick(), age: 0, ph: rand(0, 6.3), sp: rand(0.8, 2), keep: working });
   if (working) kept++;
-  tick(rand(2000, 2800), working ? 0.08 : 0.04);
+  key(working ? 0.7 : 0.35);
   $('#tap').style.opacity = 0;
 });
 
@@ -170,7 +168,7 @@ const RESTART = [[0,500],[1,60],[0,240],[1,50],[0,120],[0.6,90],[0,300],[1,80],[
 async function play(pattern, shaky = false) {
   unstable = shaky;
   for (const [v, ms] of pattern) {
-    if ((v > 0) !== (power > 0)) clack();
+    if (v > 0 && power === 0) ping();
     power = v; if (ms) await wait(ms + Math.random() * ms * 0.3);
   }
   unstable = false;
@@ -186,8 +184,8 @@ addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'ArrowRight
 async function show(line) {
   p.innerHTML = line.text; p.classList.add('on');
   glowTarget = line.glow;
-  if (line.light === 'die') { await wait(1200); working = false; $('#tap').style.opacity = 0; await play(DIE, true); }
-  if (line.light === 'restart') { await wait(600); await play(RESTART); }
+  if (line.light === 'die') { await wait(1200); working = false; $('#tap').style.opacity = 0; await play(DIE, true); sfx('clack', 0.9); }
+  if (line.light === 'restart') { await wait(600); sfx('clack', 0.7); await play(RESTART); }
   if (line.hold) return;
   await Promise.race([new Promise((r) => (skip = r)), wait(5500 + line.text.length * 45)]);
   skip = null;
@@ -197,7 +195,7 @@ async function show(line) {
 let started = false;
 async function begin() {
   if (started) return; started = true;
-  try { audioStart(); } catch (e) { /* no sound is fine */ }
+  audioStart().catch(() => { /* no sound is fine */ });
   $('#hint').style.opacity = 0;
   setTimeout(() => { if (kept < 2) $('#tap').style.opacity = 1; }, 2500);
   await wait(1500);
