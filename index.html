@@ -136,7 +136,7 @@ function frame(now) {
     const born = Math.min(1, m.age * 3), pulse = 0.75 + 0.25 * Math.sin(t * m.sp + m.ph);
     // a bright flash when tapped, settling into a steady glow
     const flash = Math.max(0, 1 - m.age * 1.5);
-    dot(m.x * W, m.y * H, Math.max(W, H) * (0.035 + flash * 0.05) * born, m.c, Math.min(1, (0.8 + flash) * pulse * (m.keep ? pw : 1) * fade));
+    dot(m.x * W, m.y * H, (Math.min(W, H) * 0.16 + flash * Math.min(W, H) * 0.14) * born, m.c, Math.min(1, (0.8 + flash) * pulse * (m.keep ? pw : 1) * fade));
   }
 
   fg.clearRect(0, 0, W, H);
