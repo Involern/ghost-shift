@@ -17,7 +17,8 @@
   #words {
     position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; pointer-events: none;
     font-size: clamp(26px, 4.6vw, 60px); line-height: 1.25; text-align: center; letter-spacing: 0.01em;
-    text-shadow: 0 0 24px rgba(0, 0, 0, 0.6);
+    text-shadow: 0 0 6px rgba(0, 0, 0, 0.9), 0 0 24px rgba(0, 0, 0, 0.8), 0 0 60px rgba(0, 0, 0, 0.6);
+    background: radial-gradient(ellipse 60% 22% at 50% 50%, rgba(0, 0, 0, 0.55), transparent 75%);
   }
   #words p { margin: 0; max-width: 24em; text-wrap: balance; opacity: 0; transition: opacity 2.2s ease; }
   #words p.on { opacity: 1; }
@@ -68,7 +69,7 @@ for (let i = 0; i < 260; i++) sparks.push(spark());
 // the viewer's sparks: one per tap. They never leave. The model keeps them.
 const mine = [];
 // dark shapes drifting in front, very blurred, like out-of-focus objects near the lens
-const shapes = Array.from({ length: 5 }, () => ({ x: rand(0, 1), y: rand(0, 1), r: rand(0.15, 0.35), vx: rand(-0.004, 0.004) }));
+const shapes = Array.from({ length: 3 }, () => ({ x: rand(0, 1), y: rand(0, 1), r: rand(0.1, 0.2), vx: rand(-0.004, 0.004) }));
 
 // ---------- sound: a fluorescent tube, synthesized (no audio files) ----------
 const A = { ctx: null };
@@ -126,6 +127,8 @@ function frame(now) {
     const pulse = 0.55 + 0.45 * Math.sin(t * s.sp + s.ph);
     dot(s.x * W, s.y * H, s.r * Math.max(W, H) * (0.6 + glow * 0.9), s.c, Math.min(1, (0.12 + glow * 1.1) * pulse * pw));
   }
+  // lots of taps should feel fuller, not blow out to white
+  const crowd = Math.min(1, 45 / Math.max(1, kept));
   for (let i = mine.length - 1; i >= 0; i--) {
     const m = mine[i];
     m.age += dt;
@@ -136,14 +139,14 @@ function frame(now) {
     const born = Math.min(1, m.age * 3), pulse = 0.75 + 0.25 * Math.sin(t * m.sp + m.ph);
     // a bright flash when tapped, settling into a steady glow
     const flash = Math.max(0, 1 - m.age * 1.5);
-    dot(m.x * W, m.y * H, (Math.min(W, H) * 0.16 + flash * Math.min(W, H) * 0.14) * born, m.c, Math.min(1, (0.8 + flash) * pulse * (m.keep ? pw : 1) * fade));
+    dot(m.x * W, m.y * H, (Math.min(W, H) * 0.16 + flash * Math.min(W, H) * 0.14) * born, m.c, Math.min(1, (0.8 + flash) * pulse * (m.keep ? pw : 1) * fade * crowd));
   }
 
   fg.clearRect(0, 0, W, H);
   for (const s of shapes) {
     s.x += s.vx * dt; if (s.x < -0.4) s.x = 1.4; if (s.x > 1.4) s.x = -0.4;
-    fg.fillStyle = 'rgba(0,0,0,0.85)';
-    fg.beginPath(); fg.arc(s.x * W, s.y * H, s.r * Math.max(W, H), 0, 6.3); fg.fill();
+    fg.fillStyle = 'rgba(0,0,0,0.6)';
+    fg.beginPath(); fg.arc(s.x * W, s.y * H, s.r * Math.min(W, H) * 1.6, 0, 6.3); fg.fill();
   }
   requestAnimationFrame(frame);
 }
