@@ -28,6 +28,10 @@
   #end { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 16px 16px 4vh; gap: 10px; opacity: 0; transition: opacity 3s; pointer-events: none; }
   #end.on { opacity: 1; pointer-events: auto; }
   #end img { width: clamp(108px, 22vh, 220px); height: clamp(108px, 22vh, 220px); image-rendering: pixelated; border: 6px solid #f4efe6; background: #f4efe6; }
+  #start { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; pointer-events: none; transition: opacity 1.8s; }
+  #start h1 { margin: 0; font-size: clamp(34px, 6vw, 72px); font-weight: 300; letter-spacing: 0.04em; text-shadow: 0 0 20px rgba(0, 0, 0, 0.8); }
+  #start img { width: clamp(120px, 30vh, 260px); height: clamp(120px, 30vh, 260px); image-rendering: pixelated; border: 6px solid #f4efe6; background: #f4efe6; }
+  #start .scan { font-size: 18px; font-style: italic; color: rgba(244, 239, 230, 0.6); }
   #end .credit { font-size: 16px; font-style: italic; color: rgba(244, 239, 230, 0.65); text-align: center; }
 </style>
 </head>
@@ -35,6 +39,11 @@
 <canvas id="back"></canvas>
 <canvas id="front"></canvas>
 <div id="words" class="serif"><p></p></div>
+<div id="start" class="serif">
+  <h1>Ghost Shift</h1>
+  <img src="qr.png" alt="QR code for this page">
+  <div class="scan">scan to tap along</div>
+</div>
 <div id="hint" class="low serif">tap to begin · sound on</div>
 <div id="tap" class="low serif">keep tapping</div>
 <div id="end" class="serif">
@@ -196,7 +205,7 @@ let started = false;
 async function begin() {
   if (started) return; started = true;
   audioStart().catch(() => { /* no sound is fine */ });
-  $('#hint').style.opacity = 0;
+  $('#hint').style.opacity = 0; $('#start').style.opacity = 0;
   setTimeout(() => { if (kept < 2) $('#tap').style.opacity = 1; }, 2500);
   await wait(1500);
   for (const l of LINES) await show(l);
