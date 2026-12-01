@@ -1,7 +1,7 @@
 # Ghost Shift
 
 A short browser piece about the hidden workers who train AI.
-Abdulah Alrifai, QUEST 1130 (Rethink Creativity), University of Utah, Fall 2026.
+A.A., QUEST 1130 (Rethink Creativity), University of Utah, Fall 2026.
 
 Live: https://involern.github.io/ghost-shift/
 

@@ -13,5 +13,5 @@ export const LINES = [
   { text: 'Who made it?', glow: 1, light: 'restart', hold: true },
 ];
 
-export const CREDIT = 'Ghost Shift · Abdulah Alrifai · QUEST 1130 · Fall 2026';
+export const CREDIT = 'Ghost Shift · A.A. · QUEST 1130 · Fall 2026';
 export const SOURCES = 'Hao 2025 · Tan and Cabato 2023 · Muldoon et al. 2025 · Okinyi 2024 · Gray and Suri 2019';
